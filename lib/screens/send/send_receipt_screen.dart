@@ -102,16 +102,23 @@ class SendReceiptScreen extends StatelessWidget {
             body: SingleChildScrollView(
               child: SafeArea(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+                  padding: const EdgeInsets.only(top: 8, bottom: 28),
                   child: Column(
                     children: [
                       _buildBanner(context, prefs),
                       const SizedBox(height: 12),
-                      _buildReceiptCard(context),
-                      if (prefs.showReceiptBanner) ...[
-                        const SizedBox(height: 16),
-                        _buildMoreCard(context),
-                      ],
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Column(
+                          children: [
+                            _buildReceiptCard(context),
+                            if (prefs.showReceiptBanner) ...[
+                              const SizedBox(height: 16),
+                              _buildMoreCard(context),
+                            ],
+                          ],
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -145,7 +152,7 @@ class SendReceiptScreen extends StatelessWidget {
     );
   }
 
-  /// Banner superior dinámico según el monto (o personalizado desde Mi Cuenta) + botón cerrar.
+  /// Banner superior dinámico a ancho completo, sin bordes ni márgenes laterales.
   Widget _buildBanner(BuildContext context, AccountPrefsService prefs) {
     Widget bannerContent;
 
@@ -171,24 +178,15 @@ class SendReceiptScreen extends StatelessWidget {
 
     return SizedBox(
       height: 155,
+      width: double.infinity,
       child: Stack(
         children: [
           Positioned.fill(
-            child: Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: Colors.white.withValues(alpha: 0.25),
-                  width: 1.2,
-                ),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: bannerContent,
-            ),
+            child: bannerContent,
           ),
           Positioned(
             top: 8,
-            right: 8,
+            right: 16,
             child: GestureDetector(
               onTap: () => Navigator.of(context).pop(),
               child: Container(
