@@ -403,11 +403,13 @@ class _OtherBanksScreenState extends State<OtherBanksScreen> {
                   children: [
                     CircleIconButton(
                       icon: Icons.arrow_back_rounded,
+                      heroTag: navBackHeroTag,
                       onTap: () => Navigator.of(context).maybePop(),
                     ),
                     const Spacer(),
                     CircleIconButton(
                       icon: Icons.close_rounded,
+                      heroTag: 'nav_close_hero',
                       onTap: _closeFlow,
                     ),
                   ],

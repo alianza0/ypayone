@@ -533,6 +533,7 @@ class _SendAmountScreenState extends State<SendAmountScreen> {
           ),
           CircleIconButton(
             icon: Icons.close_rounded,
+            heroTag: 'nav_close_hero',
             onTap: _closeFlow,
           ),
         ],
