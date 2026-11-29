@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/app_text.dart';
 import '../../core/navigation.dart';
@@ -11,6 +10,7 @@ import '../../models/app_contact.dart';
 import '../../services/account_prefs_service.dart';
 import '../../widgets/app_message.dart';
 import '../../widgets/circle_icon_button.dart';
+import '../settings/autocompletado_beta_screen.dart';
 import 'send_receipt_screen.dart';
 import 'widgets/sending_overlay.dart';
 
@@ -20,6 +20,8 @@ class OtherBanksScreen extends StatefulWidget {
   final double amount;
   final String message;
   final List<String> initialEntities;
+  final String? cachedBankName;
+  final String? cachedHolderName;
 
   const OtherBanksScreen({
     super.key,
@@ -27,6 +29,8 @@ class OtherBanksScreen extends StatefulWidget {
     required this.amount,
     required this.message,
     this.initialEntities = const [],
+    this.cachedBankName,
+    this.cachedHolderName,
   });
 
   @override
@@ -34,9 +38,6 @@ class OtherBanksScreen extends StatefulWidget {
 }
 
 class _OtherBanksScreenState extends State<OtherBanksScreen> {
-  static const _keyServerUrl = 'ypayone_server_url_v1';
-  static const _defaultServerUrl = 'http://192.168.0.104:3000';
-
   static const _purple = Color(0xFF742384);
   static const _purpleSoft = Color(0xFFF5EAF8);
   static const _teal = Color(0xFF0AC5B3);
@@ -69,24 +70,16 @@ class _OtherBanksScreenState extends State<OtherBanksScreen> {
     }
   }
 
-  Future<String> _obtenerServerUrl() async {
-    final prefs = await SharedPreferences.getInstance();
-    var url = (prefs.getString(_keyServerUrl) ?? _defaultServerUrl).trim();
-    if (url.isEmpty) url = _defaultServerUrl;
-    if (url.endsWith('/')) url = url.substring(0, url.length - 1);
-    return url;
-  }
-
   Future<Map<String, dynamic>?> _llamarBuscarContacto({
     required String numero,
     String? bancoForzado,
   }) async {
     try {
-      final baseUrl = await _obtenerServerUrl();
+      final ctrl = AutocompletadoController.instance;
       final res = await http
           .post(
-            Uri.parse('$baseUrl/buscar-contacto'),
-            headers: {'Content-Type': 'application/json'},
+            Uri.parse('${ctrl.baseUrl}/buscar-contacto'),
+            headers: ctrl.jsonHeaders,
             body: jsonEncode({
               'numero': numero.trim(),
               'bancoForzado': bancoForzado,
@@ -132,6 +125,19 @@ class _OtherBanksScreenState extends State<OtherBanksScreen> {
 
   Future<void> _onTapEntidad(String entidad) async {
     if (_entidadConsultando != null) return;
+
+    // Si ya tenemos el titular en memoria desde SendAmountScreen, abre al instante (0 ms)
+    if (widget.cachedHolderName != null &&
+        widget.cachedHolderName!.isNotEmpty &&
+        widget.cachedBankName != null &&
+        widget.cachedBankName!.toLowerCase() == entidad.toLowerCase()) {
+      _mostrarModalConfirmacion(
+        titular: widget.cachedHolderName!,
+        entidad: entidad,
+      );
+      return;
+    }
+
     setState(() => _entidadConsultando = entidad);
 
     final data = await _llamarBuscarContacto(

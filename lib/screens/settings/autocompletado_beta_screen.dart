@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/app_text.dart';
 import '../../core/navigation.dart';
+import '../../services/auth_service.dart';
 import '../../widgets/app_message.dart';
 import 'cuentas_vinculadas_screen.dart';
 
@@ -43,6 +44,23 @@ class AutocompletadoController extends ChangeNotifier {
 
   bool _inicializado = false;
 
+  /// Usuario activo de Firebase Auth (ej. "ROGER") para identificar la sesión en el servidor.
+  String get activeUserId {
+    final user = AuthService.instance.currentUser;
+    if (user == null) return 'default';
+    final name = AuthService.instance.usernameOf(user).trim();
+    return name.isNotEmpty ? name : 'default';
+  }
+
+  Map<String, String> get authHeaders => {
+        'x-user-id': activeUserId,
+      };
+
+  Map<String, String> get jsonHeaders => {
+        'Content-Type': 'application/json',
+        'x-user-id': activeUserId,
+      };
+
   String get baseUrl {
     var url = serverUrl.trim();
     if (url.endsWith('/')) url = url.substring(0, url.length - 1);
@@ -54,7 +72,10 @@ class AutocompletadoController extends ChangeNotifier {
       (limiteDiario - busquedasUsadasHoy).clamp(0, limiteDiario);
   bool get limiteAgotado => busquedasUsadasHoy >= limiteDiario;
 
-  Future<void> inicializarSiHaceFalta(String fallbackUrl) async {
+  Future<void> inicializarSiHaceFalta(
+    String fallbackUrl, {
+    bool consultarServidor = true,
+  }) async {
     if (!_inicializado) {
       serverUrl = fallbackUrl;
       final prefs = await SharedPreferences.getInstance();
@@ -72,8 +93,7 @@ class AutocompletadoController extends ChangeNotifier {
 
     await recargarCuentaYLimite();
 
-    // Si no hay una petición en curso ni un captcha pendiente, sincroniza con el servidor
-    if (!ocupado && !enviandoCaptcha && captchaBase64 == null) {
+    if (consultarServidor && !ocupado && !enviandoCaptcha && captchaBase64 == null) {
       await consultarEstadoSesion();
     } else if (sesionExpiraEnMs != null) {
       actualizarRelojVisual();
@@ -139,7 +159,10 @@ class AutocompletadoController extends ChangeNotifier {
   Future<void> consultarEstadoSesion() async {
     try {
       final res = await http
-          .get(Uri.parse('$baseUrl/estado-sesion'))
+          .get(
+            Uri.parse('$baseUrl/estado-sesion'),
+            headers: authHeaders,
+          )
           .timeout(const Duration(seconds: 5));
       if (res.statusCode == 200) {
         final data = _parseJson(res.body);
@@ -211,7 +234,7 @@ class AutocompletadoController extends ChangeNotifier {
       final res = await http
           .post(
             Uri.parse('$baseUrl/iniciar'),
-            headers: {'Content-Type': 'application/json'},
+            headers: jsonHeaders,
             body: jsonEncode({
               'dni': cuentaActiva!.dni,
               'clave': cuentaActiva!.clave,
@@ -257,7 +280,7 @@ class AutocompletadoController extends ChangeNotifier {
       final res = await http
           .post(
             Uri.parse('$baseUrl/cambiar-captcha'),
-            headers: {'Content-Type': 'application/json'},
+            headers: jsonHeaders,
             body: jsonEncode({}),
           )
           .timeout(const Duration(seconds: 15));
@@ -295,7 +318,7 @@ class AutocompletadoController extends ChangeNotifier {
       final res = await http
           .post(
             Uri.parse('$baseUrl/resolver-captcha'),
-            headers: {'Content-Type': 'application/json'},
+            headers: jsonHeaders,
             body: jsonEncode({'captcha': codigo}),
           )
           .timeout(const Duration(seconds: 40));
@@ -345,7 +368,10 @@ class AutocompletadoController extends ChangeNotifier {
 
     try {
       final res = await http
-          .get(Uri.parse('$baseUrl/cerrar'))
+          .get(
+            Uri.parse('$baseUrl/cerrar'),
+            headers: authHeaders,
+          )
           .timeout(const Duration(seconds: 15));
       _detenerContadorVisual();
       sesionOnline = false;
@@ -532,7 +558,6 @@ class _AutocompletadoBetaScreenState extends State<AutocompletadoBetaScreen>
       child: AnimatedBuilder(
         animation: _ctrl,
         builder: (context, _) {
-          // Si llegó un captcha nuevo (incluso estando fuera de la pantalla), limpia el input
           if (_ctrl.captchaBase64 != _ultimoCaptchaMostrado) {
             _ultimoCaptchaMostrado = _ctrl.captchaBase64;
             _captchaController.clear();

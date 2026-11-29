@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/app_text.dart';
 import '../../core/navigation.dart';
@@ -34,7 +33,6 @@ class SendAmountScreen extends StatefulWidget {
 }
 
 class _SendAmountScreenState extends State<SendAmountScreen> {
-  static const _keyServerUrl = 'ypayone_server_url_v1';
   static const _defaultServerUrl = 'http://192.168.0.104:3000';
 
   final _amountCtrl = TextEditingController();
@@ -51,6 +49,8 @@ class _SendAmountScreenState extends State<SendAmountScreen> {
   late String _phoneActual;
   bool _nombreEditadoManual = false;
   List<String> _otrasEntidades = [];
+  String? _cachedBankName;
+  String? _cachedHolderName;
   bool _sinYape = false;
   String _destino = 'Yape';
 
@@ -79,24 +79,16 @@ class _SendAmountScreenState extends State<SendAmountScreen> {
     return raw;
   }
 
-  Future<String> _obtenerServerUrl() async {
-    final prefs = await SharedPreferences.getInstance();
-    var url = (prefs.getString(_keyServerUrl) ?? _defaultServerUrl).trim();
-    if (url.isEmpty) url = _defaultServerUrl;
-    if (url.endsWith('/')) url = url.substring(0, url.length - 1);
-    return url;
-  }
-
   Future<Map<String, dynamic>?> _llamarBuscarContacto({
     required String numero,
     String? bancoForzado,
   }) async {
     try {
-      final baseUrl = await _obtenerServerUrl();
+      final ctrl = AutocompletadoController.instance;
       final res = await http
           .post(
-            Uri.parse('$baseUrl/buscar-contacto'),
-            headers: {'Content-Type': 'application/json'},
+            Uri.parse('${ctrl.baseUrl}/buscar-contacto'),
+            headers: ctrl.jsonHeaders,
             body: jsonEncode({
               'numero': numero.trim(),
               'bancoForzado': bancoForzado,
@@ -115,29 +107,34 @@ class _SendAmountScreenState extends State<SendAmountScreen> {
     final success = data?['success'] == true;
     final nombreRaw = data?['nombre']?.toString().trim() ?? '';
     final bancoRaw = data?['banco']?.toString().trim() ?? '';
-    final esBancoYape =
-        bancoRaw.isEmpty || bancoRaw.toLowerCase() == 'yape';
+    final esBancoYape = bancoRaw.isEmpty || bancoRaw.toLowerCase() == 'yape';
 
     if (success &&
         nombreRaw.isNotEmpty &&
         nombreRaw.toLowerCase() != 'no leído' &&
         esBancoYape) {
-      // Tiene Yape: muestra nombre abreviado y los 3 dígitos abajo
       _displayedTitle = nombreRaw;
       _sinYape = false;
       _destino = 'Yape';
       _otrasEntidades = [];
+      _cachedBankName = null;
+      _cachedHolderName = null;
     } else if (success && bancoRaw.isNotEmpty && !esBancoYape) {
-      // Está guardado con otro banco (ej. Prexpe): muestra solo el número y guarda el banco para "Otros bancos"
       _displayedTitle = _formatearCelular(numero);
       _sinYape = true;
       _destino = 'Yape';
       _otrasEntidades = [bancoRaw];
+      _cachedBankName = bancoRaw;
+      _cachedHolderName = (nombreRaw.isNotEmpty &&
+              nombreRaw.toLowerCase() != 'no leído')
+          ? nombreRaw
+          : null;
     } else {
-      // No tiene Yape o requiere selección: muestra solo el número
       _displayedTitle = _formatearCelular(numero);
       _sinYape = true;
       _destino = 'Yape';
+      _cachedBankName = null;
+      _cachedHolderName = null;
       final rawEnt = data?['entidades'];
       if (rawEnt is List) {
         _otrasEntidades = rawEnt.map((e) => e.toString()).toList();
@@ -168,68 +165,47 @@ class _SendAmountScreenState extends State<SendAmountScreen> {
     final numero = _numeroLimpio;
     if (numero.length == 9) {
       final ctrl = AutocompletadoController.instance;
-      await ctrl.inicializarSiHaceFalta(_defaultServerUrl);
-
-      if (!ctrl.sesionOnline) {
-        await ctrl.consultarEstadoSesion();
-      }
+      // Carga solo URL y límite local sin disparar /estado-sesion previo
+      await ctrl.inicializarSiHaceFalta(
+        _defaultServerUrl,
+        consultarServidor: false,
+      );
 
       if (!mounted) return;
 
-      if (!ctrl.sesionOnline) {
-        final dataCache = await _llamarBuscarContacto(
+      final dniActivo = ctrl.cuentaActiva?.dni;
+      final restantes =
+          await LimiteBusquedasStorage.obtenerRestantesHoy(dniActivo);
+
+      if (!mounted) return;
+
+      if (ctrl.sesionOnline && restantes <= 0) {
+        _displayedTitle = _formatearCelular(numero);
+        _sinYape = true;
+        _destino = 'Yape';
+        showAppMessage(
+          context,
+          'Límite de ${LimiteBusquedasStorage.limiteDiario}/${LimiteBusquedasStorage.limiteDiario} búsquedas alcanzado hoy para este DNI. Se reinicia a las 00:00.',
+          error: true,
+        );
+      } else {
+        // 1 sola petición directa: si está en contactos_cache.json responde en ~50 ms
+        final data = await _llamarBuscarContacto(
           numero: numero,
           bancoForzado: null,
         );
         if (!mounted) return;
 
-        if (dataCache?['desdeMemoria'] == true) {
-          _aplicarResultadoBusqueda(dataCache, numero);
-        } else {
-          _displayedTitle = _formatearCelular(numero);
-          _sinYape = true;
-          _destino = 'Yape';
-          _otrasEntidades = [];
+        final success = data?['success'] == true;
+        final desdeMemoria = data?['desdeMemoria'] == true;
+        final requiereSeleccion = data?['requiereSeleccion'] == true;
+
+        if (data != null && !desdeMemoria && (success || requiereSeleccion)) {
+          await LimiteBusquedasStorage.consumirBusquedaHoy(dniActivo);
+          await ctrl.recargarCuentaYLimite();
         }
-      } else {
-        final cuentas = await CuentasVinculadasStorage.obtenerCuentas();
-        final activaId = await CuentasVinculadasStorage.obtenerCuentaActivaId();
-        final cuentaActiva =
-            cuentas.where((c) => c.id == activaId).firstOrNull ??
-                (cuentas.isNotEmpty ? cuentas.first : null);
 
-        final restantes =
-            await LimiteBusquedasStorage.obtenerRestantesHoy(cuentaActiva?.dni);
-
-        if (!mounted) return;
-
-        if (restantes <= 0) {
-          _displayedTitle = _formatearCelular(numero);
-          _sinYape = true;
-          _destino = 'Yape';
-          showAppMessage(
-            context,
-            'Límite de ${LimiteBusquedasStorage.limiteDiario}/${LimiteBusquedasStorage.limiteDiario} búsquedas alcanzado hoy para este DNI. Se reinicia a las 00:00.',
-            error: true,
-          );
-        } else {
-          final data = await _llamarBuscarContacto(
-            numero: numero,
-            bancoForzado: null,
-          );
-          if (!mounted) return;
-
-          final success = data?['success'] == true;
-          final desdeMemoria = data?['desdeMemoria'] == true;
-          final requiereSeleccion = data?['requiereSeleccion'] == true;
-
-          if (data != null && !desdeMemoria && (success || requiereSeleccion)) {
-            await LimiteBusquedasStorage.consumirBusquedaHoy(cuentaActiva?.dni);
-            await ctrl.recargarCuentaYLimite();
-          }
-
-          _aplicarResultadoBusqueda(data, numero);
-        }
+        _aplicarResultadoBusqueda(data, numero);
       }
     }
 
@@ -246,8 +222,6 @@ class _SendAmountScreenState extends State<SendAmountScreen> {
 
   bool get _esYape => _destino.trim().toLowerCase() == 'yape';
 
-  /// En Yape muestra primer nombre + 3 letras del primer apellido ("Rosa Fab*").
-  /// Si no tiene Yape muestra el número; si se editó manualmente muestra el texto escrito.
   String get _tituloEnPantalla {
     if (_nombreEditadoManual) {
       return _displayedTitle;
@@ -289,7 +263,6 @@ class _SendAmountScreenState extends State<SendAmountScreen> {
   bool get _canOpenOtherBanks =>
       !_loading && (_canSend || _sinYape || _otrasEntidades.isNotEmpty);
 
-  /// La ✕ cierra todo el flujo y vuelve al inicio.
   void _closeFlow() {
     Navigator.of(context).popUntil((route) => route.isFirst);
   }
@@ -336,6 +309,8 @@ class _SendAmountScreenState extends State<SendAmountScreen> {
           amount: _amount,
           message: _messageCtrl.text.trim(),
           initialEntities: _otrasEntidades,
+          cachedBankName: _cachedBankName,
+          cachedHolderName: _cachedHolderName,
         ),
       ),
     );
