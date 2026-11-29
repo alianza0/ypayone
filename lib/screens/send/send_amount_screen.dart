@@ -15,6 +15,7 @@ import '../../widgets/circle_icon_button.dart';
 import '../../widgets/skeleton_box.dart';
 import '../settings/autocompletado_beta_screen.dart';
 import '../settings/cuentas_vinculadas_screen.dart';
+import 'other_banks_screen.dart';
 import 'send_receipt_screen.dart';
 import 'widgets/amount_display.dart';
 import 'widgets/sending_overlay.dart';
@@ -140,7 +141,6 @@ class _SendAmountScreenState extends State<SendAmountScreen> {
       if (!mounted) return;
 
       if (!ctrl.sesionOnline) {
-        // Aunque el navegador esté OFFLINE, revisa si el servidor lo tiene en contactos_cache.json
         final dataCache = await _llamarBuscarContacto(
           numero: numero,
           bancoForzado: null,
@@ -199,7 +199,6 @@ class _SendAmountScreenState extends State<SendAmountScreen> {
           final nombreRaw = data?['nombre']?.toString().trim() ?? '';
           final bancoRaw = data?['banco']?.toString().trim() ?? '';
 
-          // Solo consume un intento si NO vino desde la memoria JSON del servidor
           if (data != null && !desdeMemoria && (success || requiereSeleccion)) {
             await LimiteBusquedasStorage.consumirBusquedaHoy(cuentaActiva?.dni);
             await ctrl.recargarCuentaYLimite();
@@ -313,121 +312,23 @@ class _SendAmountScreenState extends State<SendAmountScreen> {
     );
   }
 
-  Future<void> _otherBanks() async {
+  void _otherBanks() {
+    FocusScope.of(context).unfocus();
     final numero = _numeroLimpio;
     if (numero.length != 9) {
       showAppMessage(context, 'Número de celular inválido.', error: true);
       return;
     }
 
-    if (_otrasEntidades.isEmpty) {
-      showAppMessage(
-        context,
-        'Buscando otras entidades...',
-        error: false,
-      );
-      final data = await _llamarBuscarContacto(
-        numero: numero,
-        bancoForzado: null,
-      );
-      if (!mounted) return;
-      final rawEnt = data?['entidades'];
-      if (rawEnt is List && rawEnt.isNotEmpty) {
-        setState(() {
-          _otrasEntidades = rawEnt.map((e) => e.toString()).toList();
-        });
-      } else {
-        showAppMessage(
-          context,
-          data?['error']?.toString() ??
-              'No se encontraron otras entidades disponibles.',
-          error: false,
-        );
-        return;
-      }
-    }
-
-    if (!mounted) return;
-    await showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+    Navigator.of(context).push(
+      slideRoute(
+        OtherBanksScreen(
+          phone: _phoneActual,
+          amount: _amount,
+          message: _messageCtrl.text.trim(),
+          initialEntities: _otrasEntidades,
+        ),
       ),
-      builder: (ctx) {
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Otras entidades',
-                style: appFont(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                  color: _textDark,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Número ${_formatearCelular(numero)}:',
-                style: appFont(fontSize: 14, color: const Color(0xFF6E6A80)),
-              ),
-              const SizedBox(height: 12),
-              ..._otrasEntidades.map(
-                (entidad) => ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: CircleAvatar(
-                    backgroundColor: sendPurple.withValues(alpha: 0.12),
-                    child: Text(
-                      entidad.isNotEmpty ? entidad[0].toUpperCase() : 'B',
-                      style: appFont(
-                        fontWeight: FontWeight.w700,
-                        color: sendPurple,
-                      ),
-                    ),
-                  ),
-                  title: Text(
-                    entidad,
-                    style: appFont(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                      color: _textDark,
-                    ),
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () async {
-                    Navigator.pop(ctx);
-                    setState(() => _loading = true);
-                    final dataEnt = await _llamarBuscarContacto(
-                      numero: numero,
-                      bancoForzado: entidad,
-                    );
-                    if (!mounted) return;
-                    final nombreEnt =
-                        dataEnt?['nombre']?.toString().trim() ?? '';
-                    setState(() {
-                      _loading = false;
-                      _nombreEditadoManual = false;
-                      if (dataEnt?['success'] == true &&
-                          nombreEnt.isNotEmpty &&
-                          nombreEnt.toLowerCase() != 'no leído') {
-                        _displayedTitle = nombreEnt;
-                        _destino = entidad;
-                      } else {
-                        _displayedTitle = _formatearCelular(numero);
-                        _destino = entidad;
-                      }
-                      _sincronizarCamposEditables();
-                    });
-                  },
-                ),
-              ),
-            ],
-          ),
-        );
-      },
     );
   }
 
