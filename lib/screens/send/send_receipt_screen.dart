@@ -51,6 +51,19 @@ class SendReceiptScreen extends StatelessWidget {
       ? amount.toStringAsFixed(0)
       : amount.toStringAsFixed(2);
 
+  /// Selecciona el banner dinámico según el monto enviado.
+  String get _bannerAssetPorMonto {
+    if (amount < 20) {
+      return 'assets/images/banner_jose_quinones.png';
+    } else if (amount < 100) {
+      return 'assets/images/banner_20_99.png';
+    } else if (amount < 200) {
+      return 'assets/images/banner_100_199.png';
+    } else {
+      return 'assets/images/banner_200_mas.png';
+    }
+  }
+
   String get _date {
     final day = dateTime.day.toString().padLeft(2, '0');
     return '$day ${_months[dateTime.month - 1]} ${dateTime.year}';
@@ -110,7 +123,29 @@ class SendReceiptScreen extends StatelessWidget {
     );
   }
 
-  /// Banner superior configurable desde Mi Cuenta + botón cerrar.
+  Widget _buildDefaultBannerFallback() {
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          colors: [Color(0xFF5A1668), Color(0xFF832794), Color(0xFF5A1668)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+      ),
+      alignment: Alignment.center,
+      child: Text(
+        'yape',
+        style: appFont(
+          fontSize: 42,
+          fontWeight: FontWeight.w800,
+          color: Colors.white.withValues(alpha: 0.95),
+          letterSpacing: -1,
+        ),
+      ),
+    );
+  }
+
+  /// Banner superior dinámico según el monto (o personalizado desde Mi Cuenta) + botón cerrar.
   Widget _buildBanner(BuildContext context, AccountPrefsService prefs) {
     Widget bannerContent;
 
@@ -122,46 +157,15 @@ class SendReceiptScreen extends StatelessWidget {
         fit: BoxFit.cover,
         width: double.infinity,
         height: double.infinity,
-      );
-    } else if (prefs.bannerMode == ReceiptBannerMode.banner2) {
-      bannerContent = Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            colors: [Color(0xFF005C53), Color(0xFF002B27)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-        ),
-        alignment: Alignment.center,
-        child: Text(
-          'BANNER 2 · YPAYONE',
-          style: appFont(
-            fontSize: 26,
-            fontWeight: FontWeight.w800,
-            color: Colors.white.withValues(alpha: 0.92),
-            letterSpacing: -0.5,
-          ),
-        ),
+        errorBuilder: (_, __, ___) => _buildDefaultBannerFallback(),
       );
     } else {
-      bannerContent = Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            colors: [Color(0xFF5A1668), Color(0xFF832794), Color(0xFF5A1668)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-        ),
-        alignment: Alignment.center,
-        child: Text(
-          'yape',
-          style: appFont(
-            fontSize: 42,
-            fontWeight: FontWeight.w800,
-            color: Colors.white.withValues(alpha: 0.95),
-            letterSpacing: -1,
-          ),
-        ),
+      bannerContent = Image.asset(
+        _bannerAssetPorMonto,
+        fit: BoxFit.cover,
+        width: double.infinity,
+        height: double.infinity,
+        errorBuilder: (_, __, ___) => _buildDefaultBannerFallback(),
       );
     }
 
