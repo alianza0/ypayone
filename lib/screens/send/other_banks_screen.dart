@@ -112,10 +112,16 @@ class _OtherBanksScreenState extends State<OtherBanksScreen> {
     if (!mounted) return;
 
     final rawEnt = data?['entidades'];
+    final bancoCache = data?['banco']?.toString().trim() ?? '';
+
     setState(() {
       _cargandoLista = false;
       if (rawEnt is List && rawEnt.isNotEmpty) {
         _entidades = rawEnt.map((e) => e.toString()).toList();
+      } else if (data?['success'] == true &&
+          bancoCache.isNotEmpty &&
+          bancoCache.toLowerCase() != 'yape') {
+        _entidades = [bancoCache];
       }
     });
   }

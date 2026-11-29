@@ -111,6 +111,42 @@ class _SendAmountScreenState extends State<SendAmountScreen> {
     return null;
   }
 
+  void _aplicarResultadoBusqueda(Map<String, dynamic>? data, String numero) {
+    final success = data?['success'] == true;
+    final nombreRaw = data?['nombre']?.toString().trim() ?? '';
+    final bancoRaw = data?['banco']?.toString().trim() ?? '';
+    final esBancoYape =
+        bancoRaw.isEmpty || bancoRaw.toLowerCase() == 'yape';
+
+    if (success &&
+        nombreRaw.isNotEmpty &&
+        nombreRaw.toLowerCase() != 'no leído' &&
+        esBancoYape) {
+      // Tiene Yape: muestra nombre abreviado y los 3 dígitos abajo
+      _displayedTitle = nombreRaw;
+      _sinYape = false;
+      _destino = 'Yape';
+      _otrasEntidades = [];
+    } else if (success && bancoRaw.isNotEmpty && !esBancoYape) {
+      // Está guardado con otro banco (ej. Prexpe): muestra solo el número y guarda el banco para "Otros bancos"
+      _displayedTitle = _formatearCelular(numero);
+      _sinYape = true;
+      _destino = 'Yape';
+      _otrasEntidades = [bancoRaw];
+    } else {
+      // No tiene Yape o requiere selección: muestra solo el número
+      _displayedTitle = _formatearCelular(numero);
+      _sinYape = true;
+      _destino = 'Yape';
+      final rawEnt = data?['entidades'];
+      if (rawEnt is List) {
+        _otrasEntidades = rawEnt.map((e) => e.toString()).toList();
+      } else {
+        _otrasEntidades = [];
+      }
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -147,23 +183,13 @@ class _SendAmountScreenState extends State<SendAmountScreen> {
         );
         if (!mounted) return;
 
-        final desdeMemoria = dataCache?['desdeMemoria'] == true;
-        final success = dataCache?['success'] == true;
-        final nombreRaw = dataCache?['nombre']?.toString().trim() ?? '';
-        final bancoRaw = dataCache?['banco']?.toString().trim() ?? '';
-
-        if (desdeMemoria &&
-            success &&
-            nombreRaw.isNotEmpty &&
-            nombreRaw.toLowerCase() != 'no leído') {
-          _displayedTitle = nombreRaw;
-          _sinYape = false;
-          _destino = bancoRaw.isNotEmpty ? bancoRaw : 'Yape';
-          _otrasEntidades = [];
+        if (dataCache?['desdeMemoria'] == true) {
+          _aplicarResultadoBusqueda(dataCache, numero);
         } else {
           _displayedTitle = _formatearCelular(numero);
           _sinYape = true;
           _destino = 'Yape';
+          _otrasEntidades = [];
         }
       } else {
         final cuentas = await CuentasVinculadasStorage.obtenerCuentas();
@@ -196,30 +222,13 @@ class _SendAmountScreenState extends State<SendAmountScreen> {
           final success = data?['success'] == true;
           final desdeMemoria = data?['desdeMemoria'] == true;
           final requiereSeleccion = data?['requiereSeleccion'] == true;
-          final nombreRaw = data?['nombre']?.toString().trim() ?? '';
-          final bancoRaw = data?['banco']?.toString().trim() ?? '';
 
           if (data != null && !desdeMemoria && (success || requiereSeleccion)) {
             await LimiteBusquedasStorage.consumirBusquedaHoy(cuentaActiva?.dni);
             await ctrl.recargarCuentaYLimite();
           }
 
-          if (success &&
-              nombreRaw.isNotEmpty &&
-              nombreRaw.toLowerCase() != 'no leído') {
-            _displayedTitle = nombreRaw;
-            _sinYape = false;
-            _destino = bancoRaw.isNotEmpty ? bancoRaw : 'Yape';
-            _otrasEntidades = [];
-          } else {
-            _displayedTitle = _formatearCelular(numero);
-            _sinYape = true;
-            _destino = 'Yape';
-            final rawEnt = data?['entidades'];
-            if (rawEnt is List) {
-              _otrasEntidades = rawEnt.map((e) => e.toString()).toList();
-            }
-          }
+          _aplicarResultadoBusqueda(data, numero);
         }
       }
     }
@@ -238,7 +247,7 @@ class _SendAmountScreenState extends State<SendAmountScreen> {
   bool get _esYape => _destino.trim().toLowerCase() == 'yape';
 
   /// En Yape muestra primer nombre + 3 letras del primer apellido ("Rosa Fab*").
-  /// Si se editó manualmente, muestra el texto escrito directo.
+  /// Si no tiene Yape muestra el número; si se editó manualmente muestra el texto escrito.
   String get _tituloEnPantalla {
     if (_nombreEditadoManual) {
       return _displayedTitle;
@@ -381,48 +390,50 @@ class _SendAmountScreenState extends State<SendAmountScreen> {
                                     contentPadding: EdgeInsets.zero,
                                   ),
                                 ),
-                                const SizedBox(height: 6),
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      '*** *** ',
-                                      style: appFont(
-                                        fontSize: 15.5,
-                                        fontWeight: FontWeight.w500,
-                                        color: _textGrey,
-                                        letterSpacing: 0.4,
-                                      ),
-                                    ),
-                                    SizedBox(
-                                      width: 36,
-                                      child: TextField(
-                                        controller: _last3Ctrl,
-                                        keyboardType: TextInputType.number,
-                                        maxLength: 3,
-                                        textAlign: TextAlign.left,
-                                        inputFormatters: [
-                                          FilteringTextInputFormatter
-                                              .digitsOnly,
-                                        ],
-                                        onChanged: _onUltimos3Changed,
+                                if (!_sinYape) ...[
+                                  const SizedBox(height: 6),
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        '*** *** ',
                                         style: appFont(
                                           fontSize: 15.5,
                                           fontWeight: FontWeight.w500,
                                           color: _textGrey,
                                           letterSpacing: 0.4,
                                         ),
-                                        decoration: const InputDecoration(
-                                          counterText: '',
-                                          border: InputBorder.none,
-                                          isCollapsed: true,
-                                          contentPadding: EdgeInsets.zero,
+                                      ),
+                                      SizedBox(
+                                        width: 36,
+                                        child: TextField(
+                                          controller: _last3Ctrl,
+                                          keyboardType: TextInputType.number,
+                                          maxLength: 3,
+                                          textAlign: TextAlign.left,
+                                          inputFormatters: [
+                                            FilteringTextInputFormatter
+                                                .digitsOnly,
+                                          ],
+                                          onChanged: _onUltimos3Changed,
+                                          style: appFont(
+                                            fontSize: 15.5,
+                                            fontWeight: FontWeight.w500,
+                                            color: _textGrey,
+                                            letterSpacing: 0.4,
+                                          ),
+                                          decoration: const InputDecoration(
+                                            counterText: '',
+                                            border: InputBorder.none,
+                                            isCollapsed: true,
+                                            contentPadding: EdgeInsets.zero,
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                  ],
-                                ),
+                                    ],
+                                  ),
+                                ],
                               ],
                             ),
                     ),
