@@ -140,9 +140,31 @@ class _SendAmountScreenState extends State<SendAmountScreen> {
       if (!mounted) return;
 
       if (!ctrl.sesionOnline) {
-        _displayedTitle = _formatearCelular(numero);
-        _sinYape = true;
-        _destino = 'Yape';
+        // Aunque el navegador esté OFFLINE, revisa si el servidor lo tiene en contactos_cache.json
+        final dataCache = await _llamarBuscarContacto(
+          numero: numero,
+          bancoForzado: null,
+        );
+        if (!mounted) return;
+
+        final desdeMemoria = dataCache?['desdeMemoria'] == true;
+        final success = dataCache?['success'] == true;
+        final nombreRaw = dataCache?['nombre']?.toString().trim() ?? '';
+        final bancoRaw = dataCache?['banco']?.toString().trim() ?? '';
+
+        if (desdeMemoria &&
+            success &&
+            nombreRaw.isNotEmpty &&
+            nombreRaw.toLowerCase() != 'no leído') {
+          _displayedTitle = nombreRaw;
+          _sinYape = false;
+          _destino = bancoRaw.isNotEmpty ? bancoRaw : 'Yape';
+          _otrasEntidades = [];
+        } else {
+          _displayedTitle = _formatearCelular(numero);
+          _sinYape = true;
+          _destino = 'Yape';
+        }
       } else {
         final cuentas = await CuentasVinculadasStorage.obtenerCuentas();
         final activaId = await CuentasVinculadasStorage.obtenerCuentaActivaId();
@@ -172,10 +194,13 @@ class _SendAmountScreenState extends State<SendAmountScreen> {
           if (!mounted) return;
 
           final success = data?['success'] == true;
+          final desdeMemoria = data?['desdeMemoria'] == true;
           final requiereSeleccion = data?['requiereSeleccion'] == true;
           final nombreRaw = data?['nombre']?.toString().trim() ?? '';
+          final bancoRaw = data?['banco']?.toString().trim() ?? '';
 
-          if (data != null && (success || requiereSeleccion)) {
+          // Solo consume un intento si NO vino desde la memoria JSON del servidor
+          if (data != null && !desdeMemoria && (success || requiereSeleccion)) {
             await LimiteBusquedasStorage.consumirBusquedaHoy(cuentaActiva?.dni);
             await ctrl.recargarCuentaYLimite();
           }
@@ -185,7 +210,7 @@ class _SendAmountScreenState extends State<SendAmountScreen> {
               nombreRaw.toLowerCase() != 'no leído') {
             _displayedTitle = nombreRaw;
             _sinYape = false;
-            _destino = 'Yape';
+            _destino = bancoRaw.isNotEmpty ? bancoRaw : 'Yape';
             _otrasEntidades = [];
           } else {
             _displayedTitle = _formatearCelular(numero);
